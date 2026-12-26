@@ -1,19 +1,19 @@
-# Shongshar
+# Shongshar (সংসার)
 
-A free app for running a home in Bangladesh.
+A free, cheerful app for running a home in Bangladesh, in Bangla and English.
 
 **[Open Shongshar](https://syedtamzidakib.github.io/shongshar-app/)** (nothing to install, no sign-up)
 
-![Three Shongshar screens: Home with what is due, the bazar list, and a house help salary page](screenshots.png)
+![Three Shongshar screens: Home in Bangla with a Dhaka street, the bazar list, and a helping hand salary page at night](screenshots.png)
 
-- **Bazar:** a shopping list that also adds up what you spend
-- **Bills:** monthly bills, with what is late and what is paid
-- **House help:** leave, advances and a fair salary count
-- **Important dates:** when a passport, licence or warranty ends
-- **Dhar:** who owes whom
+- **Bazar:** a list with proper units, what it cost, last month's list again, and a button to share it
+- **Bills:** what is due, late and paid, month by month
+- **Helping hand:** missed days and half days, advances, festival bonus, and a salary count you can both check
+- **Dates:** birthdays, school fees, passports and warranties
+- **Dhar:** who owes whom, and when it was promised back
 
-It works offline and keeps everything on your own device. Nothing you type is sent to us. You can type names and amounts in Bangla or English. See the [privacy policy](https://syedtamzidakib.github.io/shongshar-app/privacy.html).
+It has a night mode with load-shedding candles, large text for parents and grandparents, and it works offline. Everything stays on your own device, and nothing you type is sent to us. See the [privacy policy](https://syedtamzidakib.github.io/shongshar-app/privacy.html).
 
-Made with plain HTML, CSS and JavaScript. This is an early version, and the design is still being improved.
+Made with plain HTML, CSS and JavaScript. All the pictures are drawn in code. This is an early version.
 
-Fonts: Baloo Da 2, Hind Siliguri and Atkinson Hyperlegible Next, under the SIL Open Font License. The app's own code has no licence yet, so all rights are reserved.
+Fonts: Atma and Hind Siliguri, under the SIL Open Font License. The app's own code has no licence yet, so all rights are reserved.

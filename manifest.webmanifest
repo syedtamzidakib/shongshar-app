@@ -1,9 +1,9 @@
 {
   "id": "./", "name": "Shongshar", "short_name": "Shongshar",
-  "description": "Bazar list, bills, house help, important dates and dhar for your home.",
+  "description": "Bazar list, bills, helping hand, important dates and dhar for your home.",
   "lang": "en", "categories": ["lifestyle", "productivity"],
   "start_url": "./", "scope": "./", "display": "standalone",
-  "background_color": "#0e5a47", "theme_color": "#0e5a47",
+  "background_color": "#fff8ea", "theme_color": "#fff8ea",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

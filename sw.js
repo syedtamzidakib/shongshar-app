@@ -1,7 +1,7 @@
 /* Makes the app work offline once it is hosted. Change VERSION with every release. */
-const VERSION = 'shongshar-1';
-const FILES = ['./', 'css/app.css', 'js/logic.js', 'js/store.js', 'js/app.js', 'fonts/baloo-latin.woff2', 'fonts/baloo-bengali.woff2', 'fonts/atkinson.woff2',
-  'fonts/hind-bengali-400.woff2', 'fonts/hind-bengali-600.woff2', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'privacy.html', 'manifest.webmanifest'];
+const VERSION = 'shongshar-2';
+const FILES = ['./', 'css/app.css', 'js/logic.js', 'js/words.js', 'js/store.js', 'js/art.js', 'js/app.js', 'fonts/atma-latin.woff2', 'fonts/atma-bengali.woff2', 'fonts/hind-latin-400.woff2', 'fonts/hind-latin-600.woff2',
+  'fonts/hind-bengali-400.woff2', 'fonts/hind-bengali-600.woff2', 'trim.svg', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'privacy.html', 'manifest.webmanifest'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('shongshar-') && n !== VERSION).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

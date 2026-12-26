@@ -1,4 +1,5 @@
-/* Saves everything on this device. Nothing here talks to a server. */
+/* Saves everything on this device. Nothing here talks to a server.
+   Messages are names from words.js, so they can be shown in either language. */
 (function () {
   'use strict';
   const KEY = 'shongshar.v1', SPARE = 'shongshar.spare', BROKEN = 'shongshar.unreadable'; // renaming KEY would lose everyone's data
@@ -15,7 +16,7 @@
     let raw = null; Store.problem = '';
     try { raw = localStorage.getItem(KEY); } catch (e) {
       Store.data = Logic.clean(null);
-      Store.problem = 'This browser is blocking storage, so nothing can be saved. Try a normal window, not a private one.';
+      Store.problem = 'store.blocked';
       return;
     }
     if (raw === null) { Store.data = Logic.clean(null); return; }
@@ -23,10 +24,10 @@
     try { localStorage.setItem(BROKEN, raw); } catch (e) { /* full: carry on with what we have */ }
     try {
       Store.data = read(JSON.parse(localStorage.getItem(SPARE)).data);
-      Store.problem = 'Your saved data was damaged, so the last spare copy was opened. Check your most recent changes.';
+      Store.problem = 'store.spare';
     } catch (e) {
       Store.data = Logic.clean(null);
-      Store.problem = 'Your saved data couldn’t be read. If you have a backup file, restore it from More.';
+      Store.problem = 'store.lost';
     }
   };
 
@@ -55,8 +56,8 @@
   Store.open = function (text) {
     let r;
     try { r = JSON.parse(text); } catch (e) { r = null; }
-    if (!r || r.app !== 'shongshar') throw new Error('That file isn’t a Shongshar backup. Nothing was changed.');
-    if (r.v > 1) throw new Error('That backup is from a newer Shongshar. Update the app first. Nothing was changed.');
+    if (!r || r.app !== 'shongshar') throw new Error('file.wrong');
+    if (r.v > 1) throw new Error('file.newer');
     return Logic.clean(r);
   };
   Store.wipe = function () {

@@ -1,9 +1,10 @@
 /* Screens. Text always goes in as text (never as HTML), so nothing typed can run as code. */
 (function () {
   'use strict';
-  const L = Logic, AHEAD = 13; // Home looks at today and the next 13 days
+  const L = Logic, W = Words, t = W.t, taka = W.taka, AHEAD = 13; // Home looks at today and the next 13 days
   const $ = id => document.getElementById(id), main = $('main'), dialog = $('dialog'), toastBox = $('toast');
   const D = () => Store.data, today = () => L.isoDay(new Date()), thisMonth = () => L.monthOf(today());
+  const go = hash => { location.hash = hash; };
 
   /* ---- small helpers ---- */
   function h(tag, props, ...kids) {
@@ -18,27 +19,43 @@
     return el;
   }
   const btn = (label, onclick, cls, extra) => h('button', Object.assign({ type: 'button', class: cls, onclick }, extra), label);
-  const link = (label, href) => h('a', { class: 'more', href }, label);
+  function icon(d) {
+    const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'icon'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p);
+    return s;
+  }
+  const LEFT = 'M14.5 5L7.5 12l7 7', RIGHT = 'M9.500 5l7 7-7 7', SUN = 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 1.500v2M12 20.500v2M1.500 12h2M20.500 12h2M4.600 4.600L6 6M18 18l1.400 1.400M4.600 19.400L6 18M18 6l1.400-1.400', MOON = 'M10 3a9 9 0 1 0 11 11A8 8 0 0 1 10 3z';
 
   let toastTimer;
   function toast(msg, action, label) {
     clearTimeout(toastTimer);
-    toastBox.replaceChildren(h('div', null, h('span', null, msg), action && btn(label || 'Undo', () => { toastBox.replaceChildren(); action(); }, 'undo')));
+    toastBox.replaceChildren(h('div', null, h('span', null, msg), action && btn(label || t('undo'), () => { toastBox.replaceChildren(); action(); }, 'undo')));
     toastTimer = setTimeout(() => toastBox.replaceChildren(), action ? 10000 : 6000);
   }
 
   /* Every change goes through here. If the phone can't save it, the change is taken back, so the
      screen never shows something that isn't really kept. Returns an error sentence, or ''. */
-  const NOT_SAVED = 'That wasn’t saved. This device’s storage is full or blocked.';
   function change(edit, msg, stay) {
     const before = JSON.stringify(D());
     edit(D());
-    if (!Store.save()) { Store.data = JSON.parse(before); render(); toast(NOT_SAVED); return NOT_SAVED; }
+    if (!Store.save()) { Store.data = JSON.parse(before); render(); toast(t('notSaved')); return t('notSaved'); }
     if (!stay) render();
-    if (msg) toast(msg, () => { const now = Store.data; Store.data = JSON.parse(before); if (Store.save()) { render(); toast('Undone'); } else { Store.data = now; toast(NOT_SAVED); } });
+    if (msg) toast(msg, () => {
+      const now = Store.data;
+      Store.data = Object.assign(JSON.parse(before), { set: now.set }); // undo never changes language or light
+      if (Store.save()) { render(); toast(t('undone')); } else { Store.data = now; toast(t('notSaved')); }
+    });
     return '';
   }
+  // Language, light and pictures. These apply even if the phone can't remember them.
+  function setting(key, value) {
+    D().set[key] = value;
+    const kept = Store.save();
+    toastBox.replaceChildren(); render();
+    if (!kept) toast(t('notSaved'));
+  }
   const drop = (a, x) => a.splice(a.findIndex(y => y.id === x.id), 1);
+  const find = (a, x) => a.find(y => y.id === x.id);
 
   let fieldNo = 0;
   function field(label, control, hint) {
@@ -48,7 +65,7 @@
     return h('div', { class: 'field' }, h('label', { for: id }, label), control, tip);
   }
   const input = (value, props) => h('input', Object.assign({ type: 'text', autocomplete: 'off', value }, props));
-  const moneyIn = (p, props) => input(p ? String(p / 100) : '', Object.assign({ inputmode: 'decimal', maxlength: 16 }, props));
+  const moneyIn = p => input(p ? W.dig(p / 100) : '', { inputmode: 'decimal', maxlength: 16 });
   const dayIn = value => input(value, { type: 'date', min: '2000-01-01', max: '2099-12-31' });
   function select(value, options) {
     const s = h('select', null, options.map(o => h('option', { value: o[0] }, o[1])));
@@ -59,6 +76,8 @@
     const box = h('input', { type: 'checkbox' }); box.checked = on;
     return { box, el: h('label', { class: 'tick' }, box, h('span', null, label, hint && h('small', null, hint))) };
   }
+  const pair = (...kids) => h('div', { class: 'pair' }, kids);
+  const actions = (...kids) => h('div', { class: 'actions' }, kids);
 
   // Opens a form in a dialog. submit() returns [field, sentence] or a sentence when something is wrong.
   function form(title, fields, button, submit, remove, removeLabel) {
@@ -73,8 +92,8 @@
         if (Array.isArray(bad)) { bad[0].setAttribute('aria-invalid', 'true'); bad[0].focus(); }
       }
     }, h('h2', { id: 'dialog-title' }, title), fields, error,
-      h('div', { class: 'actions' }, h('button', { class: 'main' }, button), btn('Cancel', () => dialog.close(), 'quiet'),
-        remove && btn(removeLabel || 'Delete', () => { dialog.close(); remove(); }, 'quiet danger'))));
+      actions(h('button', { class: 'main' }, button), btn(t('cancel'), () => dialog.close(), 'quiet'),
+        remove && btn(removeLabel || t('del'), () => { dialog.close(); remove(); }, 'quiet danger'))));
     dialog.showModal();
   }
   // Close only when a tap both starts and ends outside the form, so a stray tap never loses typing.
@@ -86,268 +105,324 @@
   dialog.addEventListener('click', e => { if (began && outside(e) && !dialog.querySelector('input')) dialog.close(); began = false; });
 
   // Shared checks. Each returns nothing when the value is fine.
-  const noName = el => !el.value.trim() && [el, 'Write a name first.'];
+  const noName = el => !el.value.trim() && [el, t('bad.name')];
   const badMoney = (el, optional) => {
     if (optional && !el.value.trim()) return null;
     const p = L.poisha(el.value);
-    return p === null ? [el, 'Write the amount in numbers, like 1250.'] : !p && !optional ? [el, 'The amount has to be more than zero.'] : null;
+    return p === null ? [el, t('bad.money')] : !p && !optional ? [el, t('bad.zero')] : null;
   };
-  const badDay = (el, past) => !L.isDay(el.value) ? [el, 'Choose a date.'] : past && el.value > today() ? [el, 'That date hasn’t come yet. Choose today or earlier.'] : null;
+  const badDay = (el, past) => !L.isDay(el.value) ? [el, t('bad.day')] : past && el.value > today() ? [el, t('bad.future')] : null;
 
-  const section = (title, action, ...kids) => h('section', null, h('div', { class: 'head' }, h('h2', null, title), action), kids);
-  const empty = (text, label, go) => h('div', { class: 'empty' }, h('p', null, text), btn(label, go, 'main'));
-  const page = (title, ...kids) => h('div', { class: 'wrap page' }, h('h1', { tabindex: -1 }, title), kids);
+  const isNight = () => { const s = D().set.look, hour = new Date().getHours(); return s === 'night' || s === 'auto' && (hour >= 18 || hour < 6); };
+  const title = (text, typed) => h('h1', { tabindex: -1, class: typed ? 'typed' : null }, h('i', null, text));
+  // One tool: its picture, its coloured name bar, then the content. typed is a name someone wrote.
+  const page = (tool, typed, ...kids) => [h('div', { class: 'top' }, Art.picture({ bazar: 'bazar', bills: 'bill', helpers: 'help', dates: 'date', dhar: 'dhar' }[tool] || D().set.pic, tool === 'more' || tool === 'spent' ? '0 30 360 146' : '0 0 360 146', isNight())),
+    h('div', { class: 'name' }, h('a', { class: 'back', href: typed ? '#' + tool : '#home' }, icon(LEFT), t(typed ? 'back' : 'home')), title(typed || t(tool), typed)),
+    h('div', { class: 'body' }, !typed && Object.prototype.hasOwnProperty.call(W.TEXT, 'say.' + tool) && h('p', { class: 'say' }, t('say.' + tool)), kids)];
+  const section = (head, action, ...kids) => h('section', null, h('div', { class: 'head' }, h('h2', null, head), action), kids);
+  const empty = (text, label, open) => h('div', { class: 'empty' }, h('p', null, text), btn(label, open, 'main wide'));
   const rows = items => h('ul', { class: 'rows' }, items);
-  const row = (title, note, end, onclick, late) => h('li', null, h('button', { type: 'button', class: 'row', onclick },
-    h('span', { class: 'what' }, title, note && h('small', { class: late ? 'late' : null }, note)), end && h('span', { class: 'sum' }, end)));
-  const calendar = (title, day, monthly) => h('p', { class: 'note' }, h('a', { href: L.calendarUrl(title, day, monthly), target: '_blank', rel: 'noopener noreferrer' }, 'Add to Google Calendar'), ' to get a reminder on your phone. This sends the name and date to Google.');
+  const row = (what, note, end, onclick, late) => h('li', null, h('button', { type: 'button', class: 'row', onclick },
+    h('span', { class: 'what' }, what, note && h('small', { class: late ? 'late' : null }, note)), end && h('span', { class: 'sum' }, end)));
+  const muted = text => h('p', { class: 'muted' }, text);
+  const big = (text, note) => h('p', { class: 'big' }, text, note && h('small', null, note));
+  const calendar = (name, day, repeat) => h('p', { class: 'note' }, h('a', { href: L.calendarUrl(name, day, repeat), target: '_blank', rel: 'noopener noreferrer' }, t('calendar')), t('calendar.note'));
 
   let month = thisMonth();
   function monthBar(limit) {
-    const go = n => { month = L.addMonths(month, n); render(); };
-    return h('div', { class: 'month' }, btn('‹', () => go(-1), 'quiet', { id: 'prev', 'aria-label': 'Month before', disabled: month <= '2000-01' }),
-      h('strong', { role: 'status' }, L.monthText(month)), btn('›', () => go(1), 'quiet', { id: 'next', 'aria-label': 'Month after', disabled: month >= L.addMonths(thisMonth(), limit) }));
+    const move = n => { month = L.addMonths(month, n); render(); };
+    return h('div', { class: 'month' }, btn(icon(LEFT), () => move(-1), 'quiet', { id: 'prev', 'aria-label': t('monthBefore'), disabled: month <= '2000-01' }),
+      h('strong', { role: 'status' }, W.month(month)), btn(icon(RIGHT), () => move(1), 'quiet', { id: 'next', 'aria-label': t('monthAfter'), disabled: month >= L.addMonths(thisMonth(), limit) }));
   }
 
   /* ---- home ---- */
-  // Two weeks as window panes. A lit pane has something due that day.
-  function panes(list) {
-    const now = today();
-    return h('ol', { class: 'panes', 'aria-label': 'The next 14 days' }, Array.from({ length: AHEAD + 1 }, (_, i) => {
-      const day = L.addDays(now, i), due = list.filter(a => a.kind !== 'helper' && a.date === day);
-      return h('li', { class: due.length ? 'lit' : null }, h('span', { 'aria-hidden': 'true' }, i ? L.DAYS[L.weekday(day)].slice(0, 3) : 'Today'), h('b', { 'aria-hidden': 'true' }, String(+day.slice(8))),
-        h('span', { class: 'hide' }, L.dayText(day) + ': ' + (due.length ? due.map(a => a.item.name).join(', ') : 'nothing due')));
-    }));
-  }
-  function agendaRow(a) {
-    const note = L.agendaText(a) + (a.kind === 'helper' ? '' : ', ' + L.dayText(a.date, a.kind === 'date'));
-    const open = { bill: () => payBill(a.item, a.month), helper: () => payHelper(a.item), date: () => editDate(a.item) }[a.kind];
-    return row(a.item.name, note, a.amount ? L.taka(a.amount) : a.kind === 'bill' ? 'Amount varies' : '', open, a.days < 0);
-  }
   // Two weeks since the last backup, and enough saved to be worth keeping.
   const backupDue = () => L.size(D()) >= 5 && Date.now() - D().backupAt > 14 * 864e5;
+  const nextDates = () => D().dates.map(x => ({ item: x, date: L.nextDate(x, today()) })).sort((a, b) => a.date < b.date ? -1 : 1);
 
-  const START = [
-    ['Bazar list', 'What to buy and what it cost', () => { location.hash = '#bazar'; }],
-    ['Bills', 'Gas, electricity, rent, internet', () => editBill()],
-    ['House help', 'Leave, advances and salary', () => editHelper()],
-    ['Important dates', 'Passport, licence, warranty', () => editDate()],
-    ['Dhar', 'Who owes whom', () => editDhar()]
-  ];
+  // One short line for each tool: what needs doing, or what to do first.
+  function status(tool) {
+    const d = D(), list = L.agenda(d, today(), AHEAD);
+    if (tool === 'bazar') { const n = d.bazar.filter(x => !x.done).length; return n ? t('p.bazar.left', { n }) : t(d.bazar.length ? 'p.bazar.none' : 'p.bazar.new'); }
+    if (tool === 'bills') {
+      if (!d.bills.length) return t('p.bills.new');
+      const due = list.filter(a => a.kind === 'bill'), late = due.filter(a => a.days < 0);
+      if (late.length) return late.length === 1 ? t('p.bills.late1', { name: late[0].item.name }) : t('p.bills.late', { n: late.length });
+      return due.length ? t('p.bills.next', { name: due[0].item.name, when: W.when(due[0].days) }) : t('p.bills.none');
+    }
+    if (tool === 'helpers') { const owed = L.sum(list.filter(a => a.kind === 'helper'), a => a.amount); return !d.helpers.length ? t('p.helpers.new') : owed ? t('p.helpers.due', { money: taka(owed) }) : t('p.helpers.none'); }
+    if (tool === 'dates') { const x = nextDates().find(y => y.date >= today()) || nextDates()[0]; return x ? t('p.dates.next', { name: x.item.name, when: W.when(L.between(today(), x.date)) }) : t('p.dates.new'); }
+    const passed = d.dhar.find(x => x.due && x.due < today() && L.owes(x) > 0);
+    if (passed) return t('p.dhar.late', { name: passed.name });
+    const v = d.dhar.map(L.owes), get = L.sum(v.filter(x => x > 0), x => x), owe = -L.sum(v.filter(x => x < 0), x => x);
+    return !d.dhar.length ? t('p.dhar.new') : get ? t('p.dhar.get', { money: taka(get) }) : owe ? t('p.dhar.owe', { money: taka(owe) }) : t('p.dhar.none');
+  }
   function home() {
-    const now = new Date(), list = L.agenda(D(), today(), AHEAD), s = L.spent(D(), thisMonth()), fresh = !L.size(D());
-    const dhar = D().dhar.map(L.owes), get = L.sum(dhar.filter(v => v > 0), v => v), owe = -L.sum(dhar.filter(v => v < 0), v => v);
-    const toBuy = D().bazar.filter(x => !x.done).length;
-    return [h('div', { class: 'hero' }, h('div', { class: 'wrap' }, h('p', null, L.DAYS[now.getDay()] + ', ' + now.getDate() + ' ' + L.MONTHS[now.getMonth()]),
-      h('h1', { tabindex: -1 }, fresh ? 'What should we keep track of first?' : L.headline(list, AHEAD + 1)), !fresh && panes(list))),
-    fresh ? h('div', { class: 'wrap page' }, rows(START.map(x => row(x[0], x[1], '', x[2]))), h('p', { class: 'note' }, 'No sign-up. What you add stays on this device.'))
-      : h('div', { class: 'wrap' },
-        backupDue() && h('div', { class: 'nudge' }, h('p', null, 'Everything here is only on this device. Make a backup in case you lose it.'), h('a', { class: 'button main', href: '#more' }, 'Back up')),
-        h('div', { class: 'cols' },
-          section('Due soon', null, list.length ? rows(list.map(agendaRow)) : h('p', { class: 'muted' }, 'Nothing needs doing right now.')),
-          section('Spent in ' + L.MONTHS[+thisMonth().slice(5) - 1], null, h('p', { class: 'big' }, L.taka(s.total)),
-            rows([row('Bazar', toBuy ? L.count(toBuy, 'thing') + ' to buy' : '', L.taka(s.bazar), () => { location.hash = '#bazar'; }),
-              row('Bills', '', L.taka(s.bills), () => { location.hash = '#bills'; }), row('House help', '', L.taka(s.helpers), () => { location.hash = '#helpers'; })]),
-            (get > 0 || owe > 0) && h('p', { class: 'note' }, 'Dhar isn’t counted here. ', [get > 0 && 'You’ll get ' + L.taka(get), owe > 0 && 'You owe ' + L.taka(owe)].filter(Boolean).join('. ') + '. ', h('a', { href: '#dhar' }, 'See dhar')))))];
+    const now = new Date(), dark = isNight(), date = W.weekday(now.getDay()) + ', ' + W.day(today());
+    const panel = (tool, art) => h('a', { class: 'panel ' + tool, href: '#' + tool }, Art.picture(art, null, dark), h('span', null, h('b', null, h('i', null, t(tool))), h('small', null, status(tool))));
+    return [h('div', { class: 'street' }, Art.picture(D().set.pic, null, dark), h('div', { class: 'hello' }, h('div', null, title(t('app')), h('p', null, date)),
+      h('div', { class: 'tools' }, btn(icon(dark ? SUN : MOON), () => setting('look', dark ? 'day' : 'night'), 'light', { id: 'light', 'aria-label': t(dark ? 'day' : 'night') }), h('div', { class: 'lang', role: 'group', 'aria-label': t('set.lang') }, [[true, 'বাং', 'bn', 'বাংলা'], [false, 'EN', 'en', 'English']].map(([bn, short, code, full]) => btn(short, () => setting('bn', bn), null, { id: 'lang-' + code, lang: code, 'aria-label': full, 'aria-pressed': String(W.bn === bn) })))))),
+    h('div', { class: 'trim' }),
+    h('div', { class: 'panels' }, panel('bazar', 'bazar'), panel('bills', 'bill'), panel('helpers', 'help'), panel('dates', 'date'), panel('dhar', 'dhar')),
+    h('div', { class: 'foot' }, rows([backupDue() && row(t('home.backup'), t('home.backup.why'), '', () => go('#more')), L.size(D()) > 0 && row(t('spent.month'), '', taka(L.spent(D(), thisMonth()).total), () => go('#spent')), row(t('more'), '', icon(RIGHT), () => go('#more'))]),
+      !L.size(D()) && h('p', { class: 'note' }, t('home.private')))];
+  }
+  function spent() {
+    const s = L.spent(D(), month);
+    return page('spent', '', monthBar(0), big(taka(s.total)), rows(['bazar', 'bills', 'helpers'].map(k => row(t(k), '', taka(s[k]), () => go('#' + k)))), h('p', { class: 'note' }, t('spent.note')));
   }
 
   /* ---- bazar ---- */
+  const unitIn = (value, id) => { const s = select(value, L.UNITS.map(u => [u, t('u.' + u)])); if (id) s.id = id; return s; };
+  // A plain number takes the chosen unit. Anything else, like "one big bag", is kept as written.
+  const amountOf = (qty, unit) => { const q = L.latin(qty.value.trim()); return /^\d+(\.\d+)?$/.test(q) ? { qty: q, unit: unit.value } : { qty: qty.value.trim(), unit: '' }; };
+  const same = (a, b) => a.name.toLowerCase() === b.name.toLowerCase();
+  function lastMonth() {
+    const ym = L.addMonths(thisMonth(), -1), out = [];
+    for (const x of D().bazar) if (x.done && L.monthOf(x.date) === ym && !out.some(y => same(x, y)) && !D().bazar.some(y => !y.done && same(x, y))) out.push(x);
+    return out;
+  }
+  function reuse(old) {
+    const ticks = old.map(x => tick(x.name, true, W.qty(x)));
+    form(t('bazar.reuse'), [h('p', null, t('bazar.reuseWhy')), ticks.map(x => x.el)], t('bazar.reuseDo'), () => {
+      const add = old.filter((_, i) => ticks[i].box.checked);
+      if (!add.length) return t('bazar.reuseNone');
+      return change(d => { for (const x of add) d.bazar.push({ id: L.id(), name: x.name, qty: x.qty, unit: x.unit, done: false, amount: 0, date: '' }); }, t('bazar.reused', { n: add.length }));
+    });
+  }
+  async function share(list) {
+    const text = t('bazar.shareTitle') + '\n' + list.map(x => '• ' + x.name + (x.qty ? ', ' + W.qty(x) : '')).join('\n');
+    try {
+      if (navigator.share) { await navigator.share({ text }); return; }
+    } catch (e) { if (e.name === 'AbortError') return; /* closed by the person; otherwise try copying */ }
+    try { await navigator.clipboard.writeText(text); toast(t('bazar.copied')); } catch (e) { toast(t('bazar.noShare')); }
+  }
   function editBazar(item, adding) {
-    const name = input(item ? item.name : '', { maxlength: 60 }), qty = input(item ? item.qty : '', { maxlength: 20 });
+    const name = input(item ? item.name : '', { maxlength: 60 }), qty = input(item ? item.unit ? W.dig(item.qty) : item.qty : '', { maxlength: 20 }), unit = unitIn(item && item.unit || 'kg');
     const amount = moneyIn(item && item.amount), date = dayIn(item && item.date || today()), bought = adding || item.done;
-    form(adding ? 'Add a cost' : 'Edit ' + item.name, [field(adding ? 'What did you buy?' : 'Name', name, adding && 'One thing, or “Bazar” for the whole trip.'),
-      !adding && field('How much (optional)', qty, 'Like 2 kg or 1 dozen.'), bought && h('div', { class: 'pair' }, field(adding ? 'Cost in taka' : 'Cost in taka (optional)', amount), field('Bought on', date))],
-      adding ? 'Add cost' : 'Save changes', () => {
+    form(adding ? t('bazar.addCost') : item.name, [field(t(adding ? 'bazar.did' : 'name'), name, adding && t('bazar.didHint')),
+      !adding && pair(field(t('bazar.qtyOpt'), qty), field(t('bazar.unit'), unit)), bought && pair(field(t(adding ? 'bazar.cost' : 'bazar.costOpt'), amount), field(t('bazar.on'), date))],
+      t('save'), () => {
         const bad = noName(name) || bought && (badMoney(amount, !adding) || badDay(date, true));
         if (bad) return bad;
-        const v = { name: name.value.trim(), qty: qty.value.trim() };
-        if (bought) Object.assign(v, { amount: L.poisha(amount.value) || 0, date: date.value });
-        if (bought) month = L.monthOf(date.value);
-        return change(d => { if (item) Object.assign(d.bazar.find(x => x.id === item.id), v); else d.bazar.push(Object.assign({ id: L.id(), done: true }, v)); }, adding ? 'Cost added' : 'Saved');
-      }, item && (() => change(d => drop(d.bazar, item), 'Deleted ' + item.name)));
+        const v = Object.assign({ name: name.value.trim() }, amountOf(qty, unit));
+        if (bought) { Object.assign(v, { amount: L.poisha(amount.value) || 0, date: date.value }); month = L.monthOf(date.value); }
+        return change(d => { if (item) Object.assign(find(d.bazar, item), v); else d.bazar.push(Object.assign({ id: L.id(), done: true }, v)); }, t('saved'));
+      }, item && (() => change(d => drop(d.bazar, item), t('deleted', { name: item.name }))));
     if (bought && !adding) amount.focus();
   }
   function bazar() {
     const list = D().bazar.filter(x => !x.done), done = D().bazar.filter(x => x.done && L.monthOf(x.date) === month).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
-    const name = input('', { id: 'new-item', maxlength: 60, list: 'known', enterkeyhint: 'done', placeholder: 'Rice, eggs, soap' }), qty = input('', { id: 'new-qty', maxlength: 20, placeholder: '2 kg', enterkeyhint: 'done' });
-    const error = h('p', { class: 'error', role: 'alert' });
+    const name = input('', { id: 'new-item', maxlength: 60, list: 'known', enterkeyhint: 'done', placeholder: t('bazar.eg') }), qty = input('', { id: 'new-qty', maxlength: 20, placeholder: t('bazar.qtyEg'), enterkeyhint: 'done' }), unit = unitIn('kg', 'new-unit'), old = lastMonth();
+    // The unit used last time for the same thing comes back by itself.
+    name.addEventListener('change', () => { const was = D().bazar.slice().reverse().find(x => x.unit && same(x, { name: name.value.trim() })); if (was) unit.value = was.unit; });
+    const error = h('p', { class: 'error', role: 'alert' }), free = done.filter(x => !x.amount).length;
     const known = [...new Set(D().bazar.slice(-400).map(x => x.name))].slice(-100);
     const add = h('form', {
       class: 'add', novalidate: true, onsubmit: e => {
         e.preventDefault();
-        if (!name.value.trim()) { error.textContent = 'Write what you need to buy.'; name.focus(); return; }
-        const item = { id: L.id(), name: name.value.trim(), qty: qty.value.trim(), done: false, amount: 0, date: '' };
-        if (!change(d => d.bazar.push(item), 'Added ' + item.name)) $('new-item').focus();
+        if (!name.value.trim()) { error.textContent = t('bazar.need'); name.focus(); return; }
+        const item = Object.assign({ id: L.id(), name: name.value.trim(), done: false, amount: 0, date: '' }, amountOf(qty, unit));
+        if (!change(d => d.bazar.push(item), t('added', { name: item.name }))) $('new-item').focus();
       }
-    }, field('What to buy', name), field('How much', qty), h('datalist', { id: 'known' }, known.map(n => h('option', { value: n }))), h('button', { class: 'main' }, 'Add'), error);
+    }, field(t('bazar.what'), name), field(t('bazar.qty'), qty), field(t('bazar.unit'), unit), h('datalist', { id: 'known' }, known.map(n => h('option', { value: n }))), h('button', { class: 'main' }, t('add')), error);
     const buy = x => {
-      const box = h('input', { type: 'checkbox', id: 'b-' + x.id, onchange: () => { month = thisMonth(); change(d => Object.assign(d.bazar.find(y => y.id === x.id), { done: true, date: today() }), 'Bought ' + x.name); } });
-      return h('li', { class: 'task' }, h('label', { for: box.id }, box, h('span', { class: 'what' }, x.name, x.qty && h('small', null, x.qty))), btn('Edit', () => editBazar(x), 'quiet small', { 'aria-label': 'Edit ' + x.name }));
+      const box = h('input', { type: 'checkbox', id: 'b-' + x.id, onchange: () => { month = thisMonth(); change(d => Object.assign(find(d.bazar, x), { done: true, date: today() }), t('bazar.got', { name: x.name })); } });
+      return h('li', { class: 'task' }, h('label', { for: box.id }, box, h('span', { class: 'what' }, x.name, x.qty && h('small', null, W.qty(x)))), btn(t('edit'), () => editBazar(x), 'quiet small', { 'aria-label': t('editName', { name: x.name }) }));
     };
     let day = '';
-    return page('Bazar', add, h('div', { class: 'cols' },
-      section('To buy', null, list.length ? h('ul', { class: 'rows' }, list.map(buy)) : h('p', { class: 'muted' }, 'Nothing on the list. Tick things off here as you buy them.')),
-      section('Bought', btn('Add a cost', () => editBazar(null, true), 'quiet small'), monthBar(0), h('p', { class: 'big' }, L.taka(L.sum(done, x => x.amount))),
-        done.length ? h('ul', { class: 'rows' }, done.map(x => {
-          const top = x.date !== day && h('li', { class: 'day' }, L.DAYS[L.weekday(x.date)] + ', ' + L.dayText(x.date)); day = x.date;
-          return [top, row(x.name, x.qty, x.amount ? L.taka(x.amount) : 'Add cost', () => editBazar(x))];
-        })) : h('p', { class: 'muted' }, 'Nothing bought in ' + L.monthText(month) + '.'))));
+    return page('bazar', '', add, section(t('bazar.list'), null, list.length ? rows(list.map(buy)) : muted(t('bazar.empty')),
+      (list.length > 0 || old.length > 0) && actions(list.length > 0 && btn(t('bazar.share'), () => share(list), 'quiet'), old.length > 0 && btn(t('bazar.reuse'), () => reuse(old), 'quiet'))),
+      section(t('bazar.bought'), btn(t('bazar.addCost'), () => editBazar(null, true), 'quiet small'), monthBar(0), big(taka(L.sum(done, x => x.amount)), free > 0 && t('bazar.noCost', { n: free })),
+        done.length ? rows(done.map(x => {
+          const top = x.date !== day && h('li', { class: 'day' }, W.weekday(L.weekday(x.date)) + ', ' + W.day(x.date)); day = x.date;
+          return [top, row(x.name, W.qty(x), x.amount ? taka(x.amount) : t('bazar.costOf'), () => editBazar(x))];
+        })) : muted(t('bazar.nothing', { month: W.monthName(month) }))));
   }
 
   /* ---- bills ---- */
-  const ordinal = n => n + (n > 3 && n < 21 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   function editBill(item) {
     const name = input(item ? item.name : '', { maxlength: 60, list: 'bill-names' }), amount = moneyIn(item && item.amount);
-    const now = today(), day = select(String(item ? item.day : 10), Array.from({ length: 31 }, (_, i) => [i + 1, ordinal(i + 1)]));
-    const first = select(thisMonth(), [[thisMonth(), L.monthText(thisMonth())], [L.addMonths(thisMonth(), 1), L.monthText(L.addMonths(thisMonth(), 1))]]);
+    const now = today(), day = select(String(item ? item.day : 10), Array.from({ length: 31 }, (_, i) => [i + 1, W.nth(i + 1)]));
+    const next = L.addMonths(thisMonth(), 1), first = select(thisMonth(), [[thisMonth(), W.month(thisMonth())], [next, W.month(next)]]);
+    const stop = tick(t('bills.stop'), !!item && !!item.until, t('bills.stopHint'));
     let chosen = false;
-    const guess = () => { if (!chosen) first.value = +day.value < +now.slice(8) ? L.addMonths(thisMonth(), 1) : thisMonth(); };
+    const guess = () => { if (!chosen) first.value = +day.value < +now.slice(8) ? next : thisMonth(); };
     first.addEventListener('change', () => { chosen = true; }); day.addEventListener('change', guess); guess();
-    form(item ? 'Edit ' + item.name : 'Add a monthly bill', [field('Name', name), h('datalist', { id: 'bill-names' }, ['Electricity', 'Gas', 'Water', 'Internet', 'House rent', 'Dish line', 'Service charge', 'School fee'].map(n => h('option', { value: n }))),
-      field('Usual amount in taka (optional)', amount, 'Leave empty if it changes every month.'), h('div', { class: 'pair' }, field('Pay by', day), !item && field('Starting from', first)),
-      item && calendar('Pay ' + item.name, L.dueDay(item, thisMonth()), true)], item ? 'Save changes' : 'Add bill', () => {
+    form(item ? item.name : t('bills.add'), [field(t('name'), name), h('datalist', { id: 'bill-names' }, t('bills.names').split('|').map(n => h('option', { value: n }))),
+      field(t('bills.usual'), amount, t('bills.usualHint')), pair(field(t('bills.by'), day), !item && field(t('bills.start'), first)), item && stop.el,
+      item && calendar(item.name, L.dueDay(item, thisMonth()), 'MONTHLY')], t('save'), () => {
       const bad = noName(name) || badMoney(amount, true);
       if (bad) return bad;
-      const v = { name: name.value.trim(), amount: L.poisha(amount.value) || 0, day: +day.value };
+      const v = { name: name.value.trim(), amount: L.poisha(amount.value) || 0, day: +day.value, until: !stop.box.checked ? '' : item.until || (item.from > thisMonth() ? item.from : thisMonth()) };
       if (!item) month = first.value;
-      return change(d => { if (item) Object.assign(d.bills.find(x => x.id === item.id), v); else d.bills.push(Object.assign({ id: L.id(), from: first.value, paid: [] }, v)); }, item ? 'Saved' : v.name + ' added');
-    }, item && (() => change(d => drop(d.bills, item), 'Deleted ' + item.name + ' and its payments')));
+      return change(d => { if (item) Object.assign(find(d.bills, item), v); else d.bills.push(Object.assign({ id: L.id(), from: first.value, paid: [] }, v)); }, item ? t('saved') : t('added', { name: v.name }));
+    }, item && (() => change(d => drop(d.bills, item), t('deleted', { name: item.name }))));
   }
   function payBill(bill, ym) {
     const p = L.payment(bill, ym), amount = moneyIn(p ? p.amount : bill.amount), date = dayIn(p ? p.date : today());
-    const put = (d, v) => { const b = d.bills.find(x => x.id === bill.id); b.paid = b.paid.filter(x => x.month !== ym).concat(v || []); };
-    form(bill.name + ', ' + L.monthText(ym), [h('div', { class: 'pair' }, field('Paid, in taka', amount), field('Paid on', date))], p ? 'Save changes' : 'Mark as paid', () => {
+    const put = (d, v) => { const b = find(d.bills, bill); b.paid = b.paid.filter(x => x.month !== ym).concat(v || []); };
+    form(bill.name + ', ' + W.month(ym), [pair(field(t('bills.how'), amount), field(t('paidOn'), date))], t(p ? 'save' : 'bills.mark'), () => {
       const bad = badMoney(amount) || badDay(date, true);
-      return bad || change(d => put(d, { month: ym, amount: L.poisha(amount.value), date: date.value }), bill.name + ' paid');
-    }, p && (() => change(d => put(d), bill.name + ' is not paid')), 'Mark as not paid');
+      return bad || change(d => put(d, { month: ym, amount: L.poisha(amount.value), date: date.value }), t('bills.done', { name: bill.name }));
+    }, p && (() => change(d => put(d), t('bills.undone', { name: bill.name }))), t('bills.unmark'));
   }
   function bills() {
     const list = L.billsIn(D().bills, month), left = list.filter(b => !L.payment(b, month)), paid = list.filter(b => L.payment(b, month));
-    const open = left.some(b => !b.amount), waiting = D().bills.filter(b => b.from > month);
-    const edit = b => btn('Edit', () => editBill(b), 'quiet small', { 'aria-label': 'Edit ' + b.name });
-    const line = (b, note, end, late) => { const r = row(b.name, note, end, () => payBill(b, month), late); r.classList.add('split'); r.append(edit(b)); return r; };
-    if (!D().bills.length) return page('Bills', empty('Add each bill once. It comes back every month until you delete it.', 'Add your first bill', () => editBill()));
-    return page('Bills', monthBar(1), h('p', { class: 'big' }, left.length ? [L.taka(L.sum(left, b => b.amount)), h('small', null, 'left to pay' + (open ? ', plus bills with no set amount' : ''))] : list.length ? 'All paid' : 'No bills this month'),
-      h('div', { class: 'actions' }, btn('Add bill', () => editBill(), 'main')), h('div', { class: 'cols' },
-        left.length > 0 && section('To pay', null, h('ul', { class: 'rows' }, left.map(b => { const day = L.dueDay(b, month), n = L.between(today(), day); return line(b, L.agendaText({ kind: 'bill', days: n }) + ', ' + L.dayText(day), b.amount ? L.taka(b.amount) : 'Pay', n < 0); }))),
-        paid.length > 0 && section('Paid', null, h('ul', { class: 'rows' }, paid.map(b => { const p = L.payment(b, month); return line(b, 'Paid ' + L.dayText(p.date), L.taka(p.amount)); }))),
-        waiting.length > 0 && section('Starts later', null, h('ul', { class: 'rows' }, waiting.map(b => { const r = row(b.name, 'From ' + L.monthText(b.from), b.amount ? L.taka(b.amount) : '', () => editBill(b)); return r; })))));
+    const open = left.some(b => !b.amount), stopped = D().bills.filter(b => b.until && b.until < month), waiting = D().bills.filter(b => b.from > month), old = month === thisMonth() ? L.agenda(D(), today(), 0).filter(a => a.kind === 'bill' && a.month < month) : [];
+    const line = (b, note, end, late) => { const r = row(b.name, note, end, () => payBill(b, month), late); r.classList.add('split'); r.append(btn(t('edit'), () => editBill(b), 'quiet small', { 'aria-label': t('editName', { name: b.name }) })); return r; };
+    if (!D().bills.length) return page('bills', '', empty(t('bills.empty'), t('bills.first'), () => editBill()));
+    return page('bills', '', monthBar(1), left.length ? big(taka(L.sum(left, b => b.amount)), t('bills.left') + (open ? t('bills.varies') : '')) : big(t(list.length ? 'bills.all' : 'bills.no')),
+      old.length > 0 && section(t('bills.earlier'), null, rows(old.map(a => row(a.item.name + ', ' + W.monthName(a.month), W.due(a.days), a.amount ? taka(a.amount) : t('bills.pay'), () => payBill(a.item, a.month), true)))),
+      left.length > 0 && section(t('bills.topay'), null, rows(left.map(b => { const day = L.dueDay(b, month), n = L.between(today(), day); return line(b, W.due(n) + ', ' + W.day(day), b.amount ? taka(b.amount) : t('bills.pay'), n < 0); }))),
+      paid.length > 0 && section(t('bills.paid'), null, rows(paid.map(b => { const p = L.payment(b, month); return line(b, t('bills.paidOn', { day: W.day(p.date) }), taka(p.amount)); }))),
+      waiting.length > 0 && section(t('bills.later'), null, rows(waiting.map(b => row(b.name, t('bills.from', { month: W.month(b.from) }), b.amount ? taka(b.amount) : '', () => editBill(b))))),
+      stopped.length > 0 && section(t('bills.stopped'), null, rows(stopped.map(b => row(b.name, t('bills.last', { month: W.month(b.until) }), '', () => editBill(b))))),
+      btn(t('bills.add'), () => editBill(), 'main wide'));
   }
 
   /* ---- house help ---- */
   function editHelper(item) {
-    const t = item ? L.terms(item, thisMonth()) : { salary: 0, cut: false, free: 2 };
-    const name = input(item ? item.name : '', { maxlength: 60 }), work = input(item ? item.work : '', { maxlength: 60 }), salary = moneyIn(t.salary);
+    const now = item ? L.terms(item, thisMonth()) : { salary: 0, cut: false, free: 2 };
+    const name = input(item ? item.name : '', { maxlength: 60 }), work = input(item ? item.work : '', { maxlength: 60 }), salary = moneyIn(now.salary);
     const start = dayIn(item ? item.start : thisMonth() + '-01'), end = dayIn(item ? item.end : '');
-    const cut = tick('Cut pay for extra leave', t.cut, 'Off means full pay, however many days are missed.');
-    const free = select(String(t.free), Array.from({ length: 32 }, (_, i) => [i, L.count(i, 'day')])), freeField = field('Leave allowed each month with full pay', free);
-    const show = () => { freeField.hidden = !cut.box.checked; }; cut.box.addEventListener('change', show); show();
-    form(item ? 'Edit ' + item.name : 'Add house help', [h('div', { class: 'pair' }, field('Name', name), field('Work (optional)', work)),
-      field('Monthly salary in taka', salary, item && 'A new amount counts from ' + L.monthText(thisMonth()) + '. Earlier months stay the same.'), cut.el, freeField,
-      field('Count salary from', start, !item && 'If they already work for you, keep the 1st of this month.'), item && field('Last day of work (optional)', end)], item ? 'Save changes' : 'Add', () => {
-      const bad = noName(name) || badMoney(salary) || badDay(start) || item && end.value && (badDay(end) || end.value < start.value && [end, 'The last day has to be after the first day.']);
+    const cut = select(!now.cut ? 'none' : now.free ? 'over' : 'all', [['none', t('help.cutNone')], ['all', t('help.cutAll')], ['over', t('help.cutOver')]]);
+    const free = select(String(now.free || 2), Array.from({ length: 31 }, (_, i) => [i + 1, t('days', { n: i + 1 })])), freeField = field(t('help.free'), free);
+    const show = () => { freeField.hidden = cut.value !== 'over'; }; cut.addEventListener('change', show); show();
+    form(item ? item.name : t('help.add'), [pair(field(t('name'), name), field(t('help.work'), work)),
+      field(t('help.salary'), salary, item && t('help.raise', { month: W.month(thisMonth()) })), field(t('help.cut'), cut), freeField,
+      field(t('help.start'), start, !item && t('help.startHint')), item && field(t('help.end'), end)], t('save'), () => {
+      const bad = noName(name) || badMoney(salary) || badDay(start) || item && end.value && (badDay(end) || end.value < start.value && [end, t('bad.end')]);
       if (bad) return bad;
-      const v = { name: name.value.trim(), work: work.value.trim(), start: start.value, end: item ? end.value : '' }, n = { salary: L.poisha(salary.value), cut: cut.box.checked, free: +free.value };
+      const v = { name: name.value.trim(), work: work.value.trim(), start: start.value, end: item ? end.value : '' }, n = { salary: L.poisha(salary.value), cut: cut.value !== 'none', free: cut.value === 'over' ? +free.value : 0 };
       const id = item ? item.id : L.id();
       return change(d => {
-        let p = d.helpers.find(x => x.id === id);
-        if (!p) { p = { id, terms: [], leave: [], pay: [] }; d.helpers.push(p); }
-        const same = item && n.salary === t.salary && n.cut === t.cut && n.free === t.free;
+        let p = find(d.helpers, { id });
+        if (!p) { p = { id, terms: [], leave: [], half: [], pay: [], settled: [], fixes: [] }; d.helpers.push(p); }
+        const same = item && n.salary === now.salary && n.cut === now.cut && n.free === now.free;
         Object.assign(p, v);
         if (!same) L.setTerms(p, thisMonth(), n);
-      }, item ? 'Saved' : v.name + ' added');
-    }, item && (() => { location.hash = '#helpers'; change(d => drop(d.helpers, item), 'Deleted ' + item.name + ' and all their records'); }));
+      }, item ? t('saved') : t('added', { name: v.name }));
+    }, item && (() => { go('#helpers'); change(d => drop(d.helpers, item), t('deleted', { name: item.name })); }));
+  }
+  const closed = (p, ym) => p.settled.some(s => s.month === ym);
+  function closeMonth(p, ym) {
+    const e = L.earned(p, ym);
+    form(t('help.close', { month: W.month(ym) }), [h('p', null, t('help.closeWhy', { pay: taka(e.pay), n: e.leave }))], t('help.closeDo'),
+      () => change(d => L.settle(find(d.helpers, p), ym), t('help.closed', { month: W.month(ym) })));
+  }
+  // A closed month is never edited. The difference is written down, with a reason, in the current month.
+  function fixMonth(p, about, old) {
+    const way = select(old && !old.more ? 'less' : 'more', [['more', t('help.fixMore')], ['less', t('help.fixLess')]]), amount = moneyIn(old && old.amount), note = input(old ? old.note : '', { maxlength: 80 });
+    form(t('help.fix') + ', ' + W.month(about), [!old && muted(t('help.fixWhy', { month: W.month(thisMonth()) })), field(t('help.fixWay'), way), field(t('amount'), amount), field(t('help.fixReason'), note)], t('save'), () => {
+      const bad = badMoney(amount) || !note.value.trim() && [note, t('bad.reason')];
+      if (bad) return bad;
+      const v = { more: way.value === 'more', amount: L.poisha(amount.value), note: note.value.trim() };
+      return change(d => { const x = find(d.helpers, p); if (old) Object.assign(find(x.fixes, old), v); else x.fixes.push(Object.assign({ id: L.id(), month: thisMonth(), about }, v)); }, t('saved'));
+    }, old && (() => change(d => drop(find(d.helpers, p).fixes, old), t('help.fixDel'))));
   }
   function payHelper(p, old) {
     const due = L.owedNow(p, today()), amount = moneyIn(old ? old.amount : Math.max(0, due)), date = dayIn(old ? old.date : today()), note = input(old ? old.note : '', { maxlength: 80 });
-    form(old ? 'Edit payment' : 'Pay ' + p.name, [!old && h('p', { class: 'muted' }, due > 0 ? L.taka(due) + ' is due now.' : 'Nothing is due yet, so this will count as an advance.'),
-      h('div', { class: 'pair' }, field('Amount in taka', amount), field('Paid on', date)), field('Note (optional)', note)], old ? 'Save changes' : 'Save payment', () => {
-      const bad = badMoney(amount) || badDay(date, true);
+    const kind = select(old && old.bonus ? 'bonus' : 'pay', [['pay', t('help.kindPay')], ['bonus', t('help.bonus')]]);
+    form(old ? t('help.editPay') : t('help.payTo', { name: p.name }), [!old && muted(due > 0 ? t('help.isdue', { money: taka(due) }) : t('help.isadv')),
+      field(t('help.kind'), kind, t('help.bonusNote')), pair(field(t('amount'), amount), field(t('paidOn'), date)), field(t('note'), note)], t(old ? 'save' : 'help.savePay'), () => {
+      const bad = badMoney(amount) || badDay(date, true) || closed(p, L.monthOf(date.value)) && [date, t('help.lockedDay')];
       if (bad) return bad;
-      const v = { amount: L.poisha(amount.value), date: date.value, note: note.value.trim() };
-      return change(d => { const x = d.helpers.find(y => y.id === p.id); if (old) Object.assign(x.pay.find(y => y.id === old.id), v); else x.pay.push(Object.assign({ id: L.id() }, v)); }, 'Payment saved');
-    }, old && (() => change(d => drop(d.helpers.find(y => y.id === p.id).pay, old), 'Payment deleted')));
+      const v = { amount: L.poisha(amount.value), date: date.value, note: note.value.trim(), bonus: kind.value === 'bonus' };
+      return change(d => { const x = find(d.helpers, p); if (old) Object.assign(find(x.pay, old), v); else x.pay.push(Object.assign({ id: L.id() }, v)); }, t('help.paid'));
+    }, old && (() => change(d => drop(find(d.helpers, p).pay, old), t('help.payDel'))));
   }
   function helpers() {
     const now = today(), left = p => p.end && p.end < now;
-    const line = p => { const v = L.owedNow(p, now); return row(p.name, p.work, v > 0 ? L.taka(v) + ' due' : v < 0 ? L.taka(-v) + ' advance' : left(p) ? '' : 'Nothing due', () => { location.hash = '#helper/' + p.id; }); };
+    const line = p => { const v = L.owedNow(p, now); return row(p.name, p.work, v > 0 ? t('help.due', { money: taka(v) }) : v < 0 ? t('help.adv', { money: taka(-v) }) : left(p) ? '' : t('help.nodue'), () => go('#helper/' + p.id)); };
     const on = D().helpers.filter(p => !left(p)), off = D().helpers.filter(left);
-    if (!D().helpers.length) return page('House help', empty('Keep leave, advances and salary in one place, so the count is fair to both of you.', 'Add house help', () => editHelper()));
-    return page('House help', h('div', { class: 'actions' }, btn('Add house help', () => editHelper(), 'main')), rows(on.map(line)), off.length > 0 && section('Stopped working', null, rows(off.map(line))));
+    if (!D().helpers.length) return page('helpers', '', empty(t('help.empty'), t('help.add'), () => editHelper()));
+    return page('helpers', '', rows(on.map(line)), off.length > 0 && section(t('help.off'), null, rows(off.map(line))), btn(t('help.add'), () => editHelper(), 'main wide'));
   }
   function helper(id) {
-    const p = D().helpers.find(x => x.id === id);
+    const p = find(D().helpers, { id });
     if (!p) return helpers();
-    const e = L.earned(p, month), before = L.balance(p, L.addMonths(month, -1)), paid = L.paidIn(p, month), end = before + e.pay - paid, now = today();
+    const e = L.earned(p, month), before = L.balance(p, L.addMonths(month, -1)), paid = L.paidIn(p, month), fix = L.fixedIn(p, month), end = before + e.pay + fix - paid, now = today();
+    const over = month < thisMonth() || !!p.end && p.end < now && month === thisMonth(), bonus = L.sum(p.pay.filter(x => x.bonus && L.monthOf(x.date) === month), x => x.amount);
     const cells = Array.from({ length: L.weekday(month + '-01') }, () => h('span'));
     for (let i = 1; i <= e.size; i++) {
-      const day = month + '-' + String(i).padStart(2, '0'), off = p.leave.includes(day);
-      cells.push(btn(String(i), () => change(d => { const x = d.helpers.find(y => y.id === id); x.leave = off ? x.leave.filter(y => y !== day) : x.leave.concat(day); }, off ? 'Leave removed from ' + L.dayText(day) : 'Leave on ' + L.dayText(day)),
-        day === now ? 'now' : null, { id: 'd-' + day, 'aria-pressed': String(off), 'aria-label': L.dayText(day) + (off ? ', on leave' : ''), disabled: !L.works(p, day) }));
+      const day = month + '-' + String(i).padStart(2, '0'), off = p.leave.includes(day), half = p.half.includes(day);
+      cells.push(btn([W.dig(i), half && h('small', { 'aria-hidden': 'true' }, '½')], () => change(d => {
+        const x = find(d.helpers, p); x.leave = x.leave.filter(y => y !== day); x.half = x.half.filter(y => y !== day);
+        if (off) x.half.push(day); else if (!half) x.leave.push(day);
+      }, t(off ? 'help.half' : half ? 'help.offday' : 'help.on', { day: W.day(day) })),
+        day === now ? 'now' : null, { id: 'd-' + day, 'aria-pressed': half ? 'mixed' : String(off), 'aria-label': W.day(day) + (off ? t('help.missed') : half ? t('help.halfed') : ''), disabled: !L.works(p, day) || !!e.closed }));
     }
     const pays = p.pay.filter(x => L.monthOf(x.date) === month).sort((a, b) => a.date < b.date ? 1 : -1);
     const line = (k, v) => h('div', null, h('dt', null, k), h('dd', null, v));
-    return page(p.name, p.work && h('p', { class: 'muted' }, p.work), h('div', { class: 'actions' }, btn('Pay or give advance', () => payHelper(p), 'main'), btn('Edit', () => editHelper(p), 'quiet')), monthBar(1), h('div', { class: 'cols' },
-      section('Leave', h('span', { class: 'muted' }, L.count(e.leave, 'day')), h('p', { class: 'note' }, 'Tap a day they didn’t come. Tap again to undo.'),
-        h('div', { class: 'grid', role: 'group', 'aria-label': 'Days in ' + L.monthText(month) }, L.DAYS.map(d => h('span', { class: 'dow', 'aria-hidden': 'true' }, d.slice(0, 3))), cells)),
-      section('Salary', null, h('dl', null, before !== 0 && line(before > 0 ? 'Still due from before' : 'Paid ahead from before', L.taka(before)),
-        line('Salary for ' + (e.days === e.size ? 'the month' : L.count(e.days, 'day')) + (e.cutDays ? ', less ' + L.count(e.cutDays, 'day') : ''), L.taka(e.pay)), line('Paid this month', L.taka(-paid)),
-        h('div', { class: 'total' }, h('dt', null, end < 0 ? 'Paid ahead' : month < thisMonth() ? 'Due' : 'Due at the end of the month'), h('dd', null, L.taka(Math.abs(end))))),
-        pays.length > 0 && [h('h3', null, 'Payments'), rows(pays.map(x => row(L.dayText(x.date), x.note, L.taka(x.amount), () => payHelper(p, x))))])));
+    return page('helpers', p.name, h('div', { class: 'head' }, muted(p.work), btn(t('edit'), () => editHelper(p), 'quiet small')), monthBar(1),
+      section(t('help.leave'), h('span', { class: 'muted' }, t('days', { n: e.leave })), h('p', { class: 'note' }, e.closed ? t('help.closed', { month: W.month(month) }) : t('help.tap')),
+        h('div', { class: 'grid', role: 'group', 'aria-label': t('help.daysIn', { month: W.month(month) }) }, [0, 1, 2, 3, 4, 5, 6].map(d => h('span', { class: 'dow', 'aria-hidden': 'true' }, W.weekShort(d))), cells)),
+      section(t('help.sum'), null, h('dl', null, before !== 0 && line(t(before > 0 ? 'help.before' : 'help.ahead'), taka(before)),
+        line((e.days === e.size ? t('help.full') : t('help.part', { n: e.days })) + (e.cutDays ? t('help.less', { n: e.cutDays }) : ''), taka(e.pay)), (e.cutDays > 0 || e.days > 0 && e.days < e.size) && h('p', { class: 'note' }, t('help.how', { salary: taka(e.salary), size: e.size, n: e.days - e.cutDays, pay: taka(e.pay) })),
+        fix !== 0 && line(t('help.fixes'), taka(fix)), line(t('help.this'), taka(-paid)),
+        h('div', { class: 'total' }, h('dt', null, t(end < 0 ? 'help.totA' : month < thisMonth() ? 'help.totD' : 'help.totE')), h('dd', null, taka(Math.abs(end)))), bonus > 0 && line(t('help.bonus'), taka(bonus))),
+        e.closed ? actions(btn(t('help.fix'), () => fixMonth(p, month), 'quiet')) : over && e.days > 0 && actions(btn(t('help.close', { month: W.month(month) }), () => closeMonth(p, month), 'quiet'))),
+      p.fixes.some(x => x.month === month) && section(t('help.fixes'), null, rows(p.fixes.filter(x => x.month === month).map(x => row(t('help.fixAbout', { month: W.month(x.about) }), x.note, taka(x.more ? x.amount : -x.amount), () => e.closed ? toast(t('help.locked')) : fixMonth(p, x.about, x))))),
+      pays.length > 0 && section(t('help.pays'), null, rows(pays.map(x => row(W.day(x.date), [x.bonus && t('help.bonus'), x.note].filter(Boolean).join(', '), taka(x.amount), () => e.closed ? toast(t('help.locked')) : payHelper(p, x))))), btn(t('help.pay'), () => payHelper(p), 'main wide'));
   }
 
   /* ---- important dates ---- */
   function editDate(item) {
-    const name = input(item ? item.name : '', { maxlength: 60, placeholder: 'Abbu’s passport' }), date = dayIn(item ? item.date : ''), early = select(String(item ? item.early : 30), L.EARLY.map(n => [n, n + ' days before']));
-    form(item ? 'Edit ' + item.name : 'Add an important date', [field('What is it?', name, 'Only a name. Don’t write passport, NID or card numbers here.'), h('div', { class: 'pair' }, field('Ends on', date), field('Show it on Home', early)),
-      item && calendar(item.name + ' ends ' + L.dayText(item.date, true), L.addDays(item.date, -item.early))], item ? 'Save changes' : 'Add date', () => {
-      const bad = noName(name) || L.secretNumber(name.value) && [name, 'That looks like an ID or card number. Take it out to keep it safe.'] || badDay(date);
+    const name = input(item ? item.name : '', { maxlength: 60, placeholder: t('dates.eg') }), date = dayIn(item ? L.nextDate(item, today()) : ''), early = select(String(item ? item.early : 30), L.EARLY.map(n => [n, t('dates.before', { n })]));
+    const yearly = tick(t('dates.yearly'), !!item && item.yearly, t('dates.yearlyHint')), was = date.value;
+    form(item ? item.name : t('dates.add'), [field(t('dates.what'), name, t('dates.hint')), pair(field(t('dates.on'), date), field(t('dates.early'), early)), yearly.el,
+      item && calendar(item.name, was, item.yearly && 'YEARLY')], t('save'), () => {
+      const bad = noName(name) || L.secretNumber(name.value) && [name, t('bad.secret')] || badDay(date);
       if (bad) return bad;
-      const v = { name: name.value.trim(), date: date.value, early: +early.value };
-      return change(d => { if (item) Object.assign(d.dates.find(x => x.id === item.id), v); else d.dates.push(Object.assign({ id: L.id() }, v)); }, item ? 'Saved' : v.name + ' added');
-    }, item && (() => change(d => drop(d.dates, item), 'Deleted ' + item.name)));
+      // Keep the first date if it wasn't touched, so a 29 February birthday stays on the 29th.
+      const v = { name: name.value.trim(), date: item && date.value === was && yearly.box.checked ? item.date : date.value, early: +early.value, yearly: yearly.box.checked };
+      return change(d => { if (item) Object.assign(find(d.dates, item), v); else d.dates.push(Object.assign({ id: L.id() }, v)); }, item ? t('saved') : t('added', { name: v.name }));
+    }, item && (() => change(d => drop(d.dates, item), t('deleted', { name: item.name }))));
   }
   function dates() {
-    const list = D().dates.slice().sort((a, b) => a.date < b.date ? -1 : 1);
-    if (!list.length) return page('Important dates', empty('Save when a passport, licence, insurance or warranty ends, and see it on Home before it’s too late.', 'Add a date', () => editDate()));
-    return page('Important dates', h('div', { class: 'actions' }, btn('Add a date', () => editDate(), 'main')), rows(list.map(x => { const n = L.between(today(), x.date); return row(x.name, L.agendaText({ kind: 'date', days: n }), L.dayText(x.date, true), () => editDate(x), n < 0); })));
+    if (!D().dates.length) return page('dates', '', empty(t('dates.empty'), t('dates.add'), () => editDate()));
+    return page('dates', '', rows(nextDates().map(({ item, date }) => { const n = L.between(today(), date); return row(item.name, item.yearly ? t('dates.everyYear', { day: W.day(date) }) : W.day(date, true), W.when(n), () => editDate(item)); })), btn(t('dates.add'), () => editDate(), 'main wide'));
   }
 
   /* ---- dhar ---- */
   function editDhar(who, old, gave) {
-    const name = input('', { maxlength: 60 }), way = select(String(old ? old.gave : gave !== false), [['true', 'I gave them money'], ['false', 'They gave me money']]);
-    const amount = moneyIn(old && old.amount), date = dayIn(old ? old.date : today()), note = input(old ? old.note : '', { maxlength: 80 });
-    form(old ? 'Edit' : who ? who.name : 'Add dhar', [!who && field('Person’s name', name), field('What happened?', way), h('div', { class: 'pair' }, field('Amount in taka', amount), field('Date', date)), field('Note (optional)', note)], old ? 'Save changes' : 'Save', () => {
-      const bad = !who && noName(name) || badMoney(amount) || badDay(date, true);
+    const name = input('', { maxlength: 60 }), way = select(String(old ? old.gave : gave !== false), [['true', t('dhar.gave')], ['false', t('dhar.took')]]);
+    const amount = moneyIn(old && old.amount), date = dayIn(old ? old.date : today()), note = input(old ? old.note : '', { maxlength: 80 }), due = dayIn(who ? who.due : '');
+    form(who ? who.name : t('dhar.add'), [!who && field(t('dhar.who'), name), field(t('dhar.way'), way), pair(field(t('amount'), amount), field(t('date'), date)), field(t('dhar.promise'), due), field(t('note'), note)], t('save'), () => {
+      const bad = !who && noName(name) || badMoney(amount) || badDay(date, true) || due.value && (badDay(due) || due.value !== (who && who.due) && due.value < date.value && [due, t('bad.promise')]);
       if (bad) return bad;
       const n = name.value.trim(), same = !who && D().dhar.find(x => x.name.toLowerCase() === n.toLowerCase()), id = who ? who.id : same ? same.id : L.id();
       const v = { gave: way.value === 'true', amount: L.poisha(amount.value), date: date.value, note: note.value.trim() };
       return change(d => {
-        let x = d.dhar.find(y => y.id === id);
-        if (!x) { x = { id, name: n, entries: [] }; d.dhar.push(x); }
-        if (old) Object.assign(x.entries.find(y => y.id === old.id), v); else x.entries.push(Object.assign({ id: L.id() }, v));
-      }, 'Saved');
-    }, old && (() => change(d => drop(d.dhar.find(y => y.id === who.id).entries, old), 'Deleted')));
+        let x = find(d.dhar, { id });
+        if (!x) { x = { id, name: n, due: '', entries: [] }; d.dhar.push(x); }
+        if (old) Object.assign(find(x.entries, old), v); else x.entries.push(Object.assign({ id: L.id() }, v));
+        if (who || due.value) x.due = due.value;
+        if (!L.owes(x)) x.due = ''; // all paid back: the promise is over
+      }, t('saved'));
+    }, old && (() => change(d => drop(find(d.dhar, who).entries, old), t('help.payDel'))));
   }
-  const oweText = v => v > 0 ? 'Owes you' : v < 0 ? 'You owe' : 'Settled';
+  const promise = x => x.due && L.owes(x) ? t(x.due < today() ? 'dhar.passed' : 'dhar.promised', { day: W.day(x.due) }) : '';
+  const oweText = v => t(v > 0 ? 'dhar.theyOwe' : v < 0 ? 'dhar.youOwe' : 'dhar.settled');
   function dhar() {
-    if (!D().dhar.length) return page('Dhar', empty('Write down money you lend or borrow, so nobody has to remember it.', 'Add dhar', () => editDhar()));
+    if (!D().dhar.length) return page('dhar', '', empty(t('dhar.empty'), t('dhar.add'), () => editDhar()));
     const list = D().dhar.map(x => [x, L.owes(x)]).sort((a, b) => (b[1] !== 0) - (a[1] !== 0) || a[0].name.localeCompare(b[0].name));
     const get = L.sum(list.filter(x => x[1] > 0), x => x[1]), owe = -L.sum(list.filter(x => x[1] < 0), x => x[1]);
-    return page('Dhar', h('div', { class: 'two' }, h('p', { class: 'big' }, L.taka(get), h('small', null, 'you’ll get back')), h('p', { class: 'big' }, L.taka(owe), h('small', null, 'you owe'))),
-      h('div', { class: 'actions' }, btn('Add dhar', () => editDhar(), 'main')), rows(list.map(x => row(x[0].name, oweText(x[1]), x[1] ? L.taka(Math.abs(x[1])) : '', () => { location.hash = '#person/' + x[0].id; }))));
+    return page('dhar', '', h('div', { class: 'two' }, big(taka(get), t('dhar.get')), big(taka(owe), t('dhar.owe'))),
+      [['dhar.listGet', v => v > 0], ['dhar.listOwe', v => v < 0], ['dhar.settled', v => !v]].map(([head, test]) => { const part = list.filter(x => test(x[1])); return part.length > 0 && section(t(head), null, rows(part.map(([x, v]) => row(x.name, promise(x), v ? taka(Math.abs(v)) : '', () => go('#person/' + x.id), !!x.due && x.due < today())))); }), btn(t('dhar.add'), () => editDhar(), 'main wide'));
   }
   function person(id) {
-    const x = D().dhar.find(y => y.id === id);
+    const x = find(D().dhar, { id });
     if (!x) return dhar();
     const v = L.owes(x);
-    return page(x.name, h('p', { class: 'big' }, v ? L.taka(Math.abs(v)) : 'Settled', v !== 0 && h('small', null, oweText(v).toLowerCase())),
-      h('div', { class: 'actions' }, btn('I gave money', () => editDhar(x, null, true), 'main'), btn('They gave me money', () => editDhar(x, null, false), 'quiet')),
-      rows(x.entries.slice().sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0).map(e => row(e.gave ? 'You gave' : 'You got', [L.dayText(e.date, true), e.note].filter(Boolean).join(', '), L.taka(e.amount), () => editDhar(x, e)))),
-      h('div', { class: 'actions' }, btn('Delete ' + x.name, () => { location.hash = '#dhar'; change(d => drop(d.dhar, x), 'Deleted ' + x.name); }, 'quiet danger')));
+    return page('dhar', x.name, v ? big(taka(Math.abs(v)), [oweText(v), promise(x)].filter(Boolean).join('. ')) : big(t('dhar.settled')),
+      h('div', { class: 'two' }, btn(t(v < 0 ? 'dhar.paidBack' : 'dhar.gave'), () => editDhar(x, null, true), v > 0 ? 'quiet' : 'main'), btn(t(v > 0 ? 'dhar.gotBack' : 'dhar.took'), () => editDhar(x, null, false), v > 0 ? 'main' : 'quiet')),
+      rows(x.entries.slice().sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0).map(e => row(t(e.gave ? 'dhar.youGave' : 'dhar.youGot'), [W.day(e.date, true), e.note].filter(Boolean).join(', '), taka(e.amount), () => editDhar(x, e)))),
+      actions(btn(t('dhar.del', { name: x.name }), () => { go('#dhar'); change(d => drop(d.dhar, x), t('deleted', { name: x.name })); }, 'quiet danger')));
   }
 
-  /* ---- more: the other tools, backup and settings ---- */
+  /* ---- settings, backup and privacy ---- */
   let install = null;
   function saveFile(text, name) {
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json' })), a = h('a', { href: url, download: name });
@@ -357,57 +432,66 @@
   async function restore(file) {
     let data;
     try {
-      if (file.size > 2e7) throw new Error('That file is too big to be a Shongshar backup. Nothing was changed.');
+      if (file.size > 2e7) throw new Error('file.big');
       data = Store.open(await file.text());
-    } catch (e) { toast(e.message || 'That file couldn’t be opened. Nothing was changed.'); return; }
-    const go = () => change(() => { Store.data = data; }, 'Backup restored');
-    if (!L.size(D())) { go(); return; }
-    form('Replace what’s here?', [h('p', null, 'The backup has ' + L.count(L.size(data), 'record') + '. It will replace the ' + L.count(L.size(D()), 'record') + ' on this device now.')], 'Replace', go);
+    } catch (e) { const known = /^file\.\w+$/.test(e.message); toast(t(known ? e.message : 'file.bad')); return; }
+    const put = () => change(() => { data.set = D().set; Store.data = data; }, t('set.restored'));
+    if (!L.size(D())) { put(); return; }
+    form(t('set.replace'), [h('p', null, t('set.replaceWhy', { a: L.size(data), b: L.size(D()) }))], t('set.replaceDo'), put);
   }
   function more() {
     const file = h('input', { type: 'file', id: 'restore', accept: '.json,application/json', onchange: () => { const f = file.files[0]; if (f) restore(f); file.value = ''; } });
-    const ago = D().backupAt ? L.between(L.isoDay(new Date(D().backupAt)), today()) : null;
-    return page('More', rows([row('Important dates', 'Passport, licence, insurance, warranty', '', () => { location.hash = '#dates'; }), row('Dhar', 'Who owes whom', '', () => { location.hash = '#dhar'; })]),
-      section('Backup', null, h('p', null, 'Everything is saved on this device only. If the phone is lost or the browser data is cleared, a backup is the only way to get it back.'),
-        h('p', { class: 'note' }, ago === null ? 'No backup yet.' : 'Last backup: ' + L.whenText(-ago) + '.', ' The file isn’t locked, so keep it somewhere private.'),
-        h('div', { class: 'actions' }, btn('Download backup', () => { saveFile(Store.backup(), 'Shongshar backup ' + today() + '.json'); if (!change(d => { d.backupAt = Date.now(); })) toast('Backup made. Check that it’s in your Downloads.'); }, 'main'), h('label', { class: 'button quiet', for: 'restore' }, file, 'Restore backup'))),
-      install && section('Install', null, h('p', null, 'Put Shongshar on your home screen so it opens like an app.'), h('div', { class: 'actions' }, btn('Install app', async () => { const p = install; install = null; p.prompt(); await p.userChoice; render(); }, 'main'))),
-      section('Privacy', null, h('p', null, 'There’s no account, and nothing you type is sent to us. Anyone who can open this phone can open Shongshar, so keep your screen lock on.'), link('Privacy policy', 'privacy.html')),
-      section('Start over', null, h('p', null, 'Deletes everything you’ve added from this device.'), h('div', { class: 'actions' }, btn('Delete everything', () => form('Delete everything?', [h('p', null, 'This can’t be undone. Download a backup first if you might want any of it.')], 'Delete everything', () => {
-        if (!Store.wipe()) return 'That couldn’t be deleted. This browser is blocking storage.';
-        location.hash = '#home'; render(); toast('Everything was deleted'); return '';
+    const s = D().set, ago = D().backupAt ? L.between(L.isoDay(new Date(D().backupAt)), today()) : null;
+    const choose = (key, options) => h('div', { class: 'choose', role: 'group' }, options.map((o, i) => btn(o[1], () => setting(key, o[0]), null, { id: key + i, 'aria-pressed': String(s[key] === o[0]) })));
+    return page('more', '', section(t('set.lang'), null, choose('bn', [[true, 'বাংলা'], [false, 'English']])),
+      section(t('set.light'), null, choose('look', [['auto', t('set.auto')], ['day', t('set.day')], ['night', t('set.night')]]), h('p', { class: 'note' }, t('set.autoNote'))),
+      section(t('set.size'), null, choose('big', [[false, t('set.normal')], [true, t('set.big')]])),
+      section(t('set.pic'), null, choose('pic', ['street', 'roof', 'eid'].map(k => [k, [Art.picture(k, '100 40 180 136', isNight()), h('span', null, t('pic.' + k))]]))),
+      section(t('set.backup'), null, h('p', null, t('set.backupWhy')), h('p', { class: 'note' }, ago === null ? t('set.never') : t('set.last', { when: W.when(-ago) }), t('set.open')),
+        actions(btn(t('set.make'), () => { saveFile(Store.backup(), 'Shongshar backup ' + today() + '.json'); if (!change(d => { d.backupAt = Date.now(); })) toast(t('set.made')); }, 'main'), h('label', { class: 'button quiet', for: 'restore' }, file, t('set.restore')))),
+      install && section(t('set.install'), null, h('p', null, t('set.installWhy')), actions(btn(t('set.installDo'), async () => { const p = install; install = null; p.prompt(); await p.userChoice; render(); }, 'main'))),
+      section(t('set.privacy'), null, h('p', null, t('set.privacyWhy')), h('a', { class: 'more', href: 'privacy.html' }, t('set.policy'))),
+      section(t('set.wipe'), null, h('p', null, t('set.wipeWhy')), actions(btn(t('set.wipeDo'), () => form(t('set.wipeAsk'), [h('p', null, t('set.wipeSure'))], t('set.wipeDo'), () => {
+        const keep = D().set;
+        if (!Store.wipe()) return t('set.wipeBad');
+        D().set = keep; go('#home'); render(); toast(t('set.wiped')); return '';
       }), 'quiet danger'))));
   }
 
   /* ---- moving between screens ---- */
-  const SCREENS = { home, bazar, bills, helpers, helper, dates, dhar, person, more };
-  const TAB = { helper: 'helpers', dates: 'more', dhar: 'more', person: 'more' };
+  const SCREENS = { home, bazar, bills, helpers, helper, dates, dhar, person, spent, more };
+  const TOOL = { helper: 'helpers', person: 'dhar' };
   function render() {
+    const s = D().set, dark = isNight(), c = document.body.classList;
+    W.bn = s.bn; document.documentElement.lang = s.bn ? 'bn' : 'en';
+    c.toggle('en', !s.bn); c.toggle('dark', dark); document.documentElement.classList.toggle('large', s.big);
+    $('skip').textContent = t('skip');
     const [name, id] = location.hash.slice(1).split('/'), r = Object.prototype.hasOwnProperty.call(SCREENS, name) ? name : 'home';
+    document.body.dataset.tool = TOOL[r] || r;
     const focus = document.activeElement && document.activeElement.id, y = scrollY;
     main.replaceChildren(...[SCREENS[r](id)].flat().filter(Boolean));
     if (focus && $(focus) && main.contains($(focus))) $(focus).focus({ preventScroll: true });
     scrollTo(0, y);
-    for (const a of document.querySelectorAll('[data-tab]')) if (a.dataset.tab === (TAB[r] || r)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-    const t = main.querySelector('h1');
-    document.title = r === 'home' ? 'Shongshar' : t.textContent + ' | Shongshar';
+    document.title = r === 'home' ? t('app') : main.querySelector('h1').textContent + ' | ' + t('app');
+    const bar = document.querySelector('meta[name=theme-color]'); if (bar) bar.content = dark ? '#181b3d' : '#fff8ea';
   }
-  let shown = today();
+  const isNightNow = () => { const hour = new Date().getHours(); return hour >= 18 || hour < 6; };
+  let shown = today() + isNightNow();
   $('skip').addEventListener('click', e => { e.preventDefault(); main.focus(); });
-  window.addEventListener('hashchange', () => { if (dialog.open) dialog.close(); month = thisMonth(); render(); scrollTo(0, 0); const t = main.querySelector('h1'); if (t) t.focus({ preventScroll: true }); });
-  // Opened again on another day: redraw, so "due today" is never yesterday's news.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && shown !== today()) { shown = today(); month = thisMonth(); if (!dialog.open) render(); } });
+  window.addEventListener('hashchange', () => { if (dialog.open) dialog.close(); month = thisMonth(); render(); scrollTo(0, 0); const x = main.querySelector('h1'); if (x) x.focus({ preventScroll: true }); });
+  // Opened again on another day, or after dark: redraw, so "due today" is never yesterday's news.
+  document.addEventListener('visibilitychange', () => { const now = today() + isNightNow(); if (!document.hidden && shown !== now) { shown = now; month = thisMonth(); if (!dialog.open) render(); } });
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e; if (location.hash === '#more' && !dialog.open) render(); });
-  Store.onChange = () => { const open = dialog.open; if (open) dialog.close(); render(); toast(Store.problem || (open ? 'Shongshar changed in another tab, so the form was closed.' : 'Updated from another tab.')); };
+  Store.onChange = () => { const open = dialog.open; if (open) dialog.close(); render(); toast(Store.problem ? t(Store.problem) : t(open ? 'tab.closed' : 'tab.updated')); };
 
   Store.load();
   render();
-  if (Store.problem) toast(Store.problem, () => { }, 'OK');
+  if (Store.problem) toast(t(Store.problem), () => { }, t('ok'));
   // Ask the browser not to clear the data when space runs low.
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (e) { /* not supported */ }
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     const had = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) toast('Shongshar was updated.', () => location.reload(), 'Reload'); });
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) toast(t('updated'), () => location.reload(), t('reload')); });
     navigator.serviceWorker.register('sw.js').catch(() => { });
   }
 })();
