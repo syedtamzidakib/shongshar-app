@@ -1,3 +1,13 @@
+<p align="center"><a href="https://syedtamzidakib.github.io/shongshar-app/"><img src=".github/readme/cover.png" alt="Shongshar: runs a home in Bangladesh, in Bangla and English" width="100%"></a></p>
+
+<p align="center">
+<a href="https://syedtamzidakib.github.io/shongshar-app/"><img src="https://img.shields.io/badge/Open%20Shongshar-0e5a47?style=flat-square" alt="Open Shongshar"></a>
+<img src="https://img.shields.io/badge/HTML-30363d?style=flat-square&logo=html5&logoColor=white" alt="HTML">
+<img src="https://img.shields.io/badge/CSS-30363d?style=flat-square&logo=css&logoColor=white" alt="CSS">
+<img src="https://img.shields.io/badge/JavaScript-30363d?style=flat-square&logo=javascript&logoColor=white" alt="JavaScript">
+<img src="https://img.shields.io/badge/Works%20offline-30363d?style=flat-square&logo=pwa&logoColor=white" alt="Works offline">
+</p>
+
 # Shongshar (সংসার)
 
 A free, cheerful app for running a home in Bangladesh, in Bangla and English.
